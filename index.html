@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>線上扭蛋機</title>
+<style>
+  :root { --bg:#f7c948; --ink:#1f2a44; --red:#e2452f; --red-dark:#b93220; --paper:#fff; --machine:#e2452f; }
+  body.B { --bg:#8fd3e8; --machine:#2f62c9; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; background:var(--bg); color:var(--ink);
+    font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif; }
+  main { max-width:440px; margin:0 auto; padding:24px 16px 48px; text-align:center; }
+  h1 { font-size:30px; font-weight:900; margin:0 0 4px; overflow-wrap:anywhere; }
+  p { margin:0; line-height:1.6; }
+  #machine { display:block; width:min(100%,340px); height:auto; margin:12px auto 16px; }
+  #knobHit { cursor:pointer; }
+  #knob { transform-box:fill-box; transform-origin:center; }
+  #knob.turn { animation:turn 1.3s ease-in-out infinite; }
+  @keyframes turn { to { transform:rotate(360deg); } }
+  #drop { opacity:0; }
+  #drop.fall { animation:fall .7s cubic-bezier(.5,0,.8,1) forwards; }
+  @keyframes fall { 0%{opacity:1;transform:translateY(-50px)} 65%{transform:translateY(0)}
+    82%{transform:translateY(-10px)} 100%{opacity:1;transform:translateY(0)} }
+  button { font:inherit; font-weight:700; border-radius:999px; border:2px solid var(--ink);
+    min-height:44px; padding:8px 22px; background:var(--paper); color:var(--ink); cursor:pointer; }
+  button.primary { background:var(--ink); color:#fff; font-size:20px; padding:12px 44px; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  :focus-visible { outline:3px solid var(--red-dark); outline-offset:3px; }
+  .tabs { display:flex; gap:10px; margin:14px 0 10px; }
+  .tabs button { flex:1; padding:8px 6px; }
+  .tabs button[aria-pressed="true"] { background:var(--ink); color:#fff; }
+  #mine { margin-top:8px; overflow-wrap:anywhere; }
+  #drawForm { max-width:300px; margin:0 auto; }
+  #message { min-height:1.6em; margin-top:12px; font-weight:700; overflow-wrap:anywhere; }
+  #demo { background:var(--ink); color:#fff; padding:8px 14px; border-radius:10px; margin-bottom:16px; }
+  dialog { border:3px solid var(--ink); border-radius:20px; padding:24px; color:var(--ink);
+    width:min(92vw,400px); background:var(--paper); }
+  dialog::backdrop { background:rgba(31,42,68,.65); }
+  #resultDialog { text-align:center; }
+  #prizeName { font-size:30px; font-weight:900; line-height:1.3; margin:8px 0 20px; overflow-wrap:anywhere; }
+  #topHalf { animation:open .6s .15s ease-out both; }
+  @keyframes open { from{transform:translateY(24px)} to{transform:translateY(0)} }
+  label { display:block; font-weight:700; margin:0 0 6px; }
+  input { width:100%; font:inherit; font-size:22px; font-weight:700; text-align:center;
+    padding:10px; margin-bottom:14px; border:2px solid var(--ink);
+    border-radius:12px; background:var(--paper); color:var(--ink); }
+  @media (prefers-reduced-motion:reduce) { #knob.turn { animation:none; } #drop.fall,#topHalf { animation-duration:.01s; } }
+</style>
+</head>
+<body>
+<main>
+  <p id="demo" hidden>示範模式：還沒連接 Google 試算表。輸入「王小美」（A 三次、B 一次）或「陳曉壯」（B 一次）試抽。</p>
+  <h1 id="title">線上扭蛋機</h1>
+  <div class="tabs" role="group" aria-label="選擇扭蛋機">
+    <button type="button" data-machine="A" aria-pressed="true">扭蛋機 A</button>
+    <button type="button" data-machine="B" aria-pressed="false">扭蛋機 B</button>
+  </div>
+  <p id="prizes"></p>
+  <p id="remain" aria-live="polite"></p>
+
+  <svg id="machine" viewBox="0 0 320 450" aria-hidden="true">
+    <rect x="30" y="8" width="260" height="34" rx="12" style="fill:var(--machine)" stroke="#1f2a44" stroke-width="4"/>
+    <rect x="40" y="42" width="240" height="210" rx="18" fill="#e9f6fb" stroke="#1f2a44" stroke-width="4"/>
+    <g id="balls"></g>
+    <path d="M58 64 V205" stroke="#fff" stroke-width="9" stroke-linecap="round" opacity=".75"/>
+    <rect x="28" y="250" width="264" height="172" rx="14" style="fill:var(--machine)" stroke="#1f2a44" stroke-width="4"/>
+    <rect x="18" y="414" width="284" height="26" rx="9" fill="#1f2a44"/>
+    <g id="knobHit">
+      <circle cx="104" cy="330" r="46" fill="#fff" stroke="#1f2a44" stroke-width="4"/>
+      <g id="knob">
+        <circle cx="104" cy="330" r="32" fill="#f7c948" stroke="#1f2a44" stroke-width="4"/>
+        <rect x="95" y="294" width="18" height="72" rx="8" fill="#1f2a44"/>
+      </g>
+    </g>
+    <path d="M176 398 V324 a42 42 0 0 1 84 0 V398 Z" fill="#1f2a44"/>
+    <g id="drop"></g>
+  </svg>
+
+  <form id="drawForm">
+    <label for="name">你的姓名</label>
+    <input id="name" maxlength="30" autocomplete="name" spellcheck="false" required>
+    <button id="drawBtn" class="primary">轉一次</button>
+  </form>
+  <p id="message" role="alert"></p>
+  <p id="mine"></p>
+</main>
+
+<dialog id="resultDialog" aria-labelledby="prizeName">
+  <svg width="130" height="140" viewBox="0 0 130 140" aria-hidden="true">
+    <path id="topHalf" d="M20 58 a45 45 0 0 1 90 0 Z" stroke="#1f2a44" stroke-width="4"/>
+    <path d="M20 84 a45 45 0 0 0 90 0 Z" fill="#fff" stroke="#1f2a44" stroke-width="4"/>
+  </svg>
+  <p>你抽到了</p>
+  <div id="prizeName"></div>
+  <p id="again" style="margin-bottom:14px"></p>
+  <button id="closeResult" class="primary">收下</button>
+</dialog>
+
+<script>
+/* ========== 1. 設定：貼上 Apps Script 的網頁應用程式網址（結尾是 /exec） ========== */
+const API_URL = "https://script.google.com/macros/s/AKfycby-m6o66JJqeTB3C8uuYaLhxQPnnE26JrLfSego0xVIp1dSYd6DORxhhrKhULpu9s1R/exec";
+
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const store = {                         // 瀏覽器禁止儲存時也能正常抽
+  get(k) { try { return localStorage.getItem("gacha3-" + k) || ""; } catch (e) { return ""; } },
+  set(k, v) { try { v ? localStorage.setItem("gacha3-" + k, v) : localStorage.removeItem("gacha3-" + k); } catch (e) {} }
+};
+let machine = "A", info = null, left = 0;
+const mine = { A: null, B: null }, pendingIds = {};
+const norm = v => v.normalize("NFKC").replace(/\s+/g, "").toUpperCase();   // 忽略空白與全形半形
+
+/* ========== 2. 與後端溝通：抽獎由後端決定，這裡只顯示結果 ========== */
+async function callApi(body) {
+  if (!API_URL) return demoApi(body);
+  const timeout = new AbortController(), timer = setTimeout(() => timeout.abort(), 30000);
+  try {
+    // 用純文字送出，瀏覽器才不會先發 Apps Script 不支援的預檢請求
+    const options = body ? { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(body) } : {};
+    const res = await fetch(API_URL, { ...options, signal: timeout.signal });
+    return await res.json();
+  } finally { clearTimeout(timer); }
+}
+async function request(body) {          // 重試是安全的：同一個編號只會得到同一個結果
+  let last;
+  for (let i = 0; i < 3; i++) {
+    if (i) await sleep(1000 * i + Math.random() * 1500);
+    try { last = await callApi(body); if (!last.retry) return last; }
+    catch (e) { last = { ok: false, message: "連線失敗，請檢查網路後再試一次。" }; }
+  }
+  return last;
+}
+
+/* ========== 3. 示範模式：API_URL 空白時使用，重新整理就重置 ========== */
+const demo = {
+  pool: { A: ["玩偶", "玩偶", "玩偶", "水壺", "水壺", "水壺", "水壺", "水壺"],
+          B: ["筆記本", "筆記本", "筆記本", "資料夾", "資料夾", "資料夾"] },
+  people: { "王小美": { A: 3, B: 1 }, "陳曉壯": { A: 0, B: 1 } },
+  drawn: {}
+};
+async function demoApi(body) {
+  await sleep(300);
+  const { pool, people, drawn } = demo;
+  if (!body) return { ok: true, title: "歲末感恩扭蛋機", open: true, machines: {
+    A: { left: pool.A.length, prizes: ["玩偶", "水壺"] }, B: { left: pool.B.length, prizes: ["筆記本", "資料夾"] } } };
+  const name = norm(body.name), m = body.machine;
+  if (!Object.hasOwn(people, name)) return { ok: false, message: "名單上找不到這個姓名，請確認有沒有打錯字。" };
+  const quota = people[name][m], list = drawn[name + m] = drawn[name + m] || [];
+  if (!quota) return { ok: false, message: `${name} 沒有扭蛋機 ${m} 的抽獎次數。` };
+  if (list.length >= quota) return { ok: false, message: `扭蛋機 ${m} 的次數已用完。`, quota, mine: [...list], left: pool[m].length };
+  const prize = pool[m].splice(Math.floor(Math.random() * pool[m].length), 1)[0];
+  list.push(prize);
+  return { ok: true, prize, quota, mine: [...list], left: pool[m].length };
+}
+
+/* ========== 4. 扭蛋球的簡易物理 ========== */
+const NS = "http://www.w3.org/2000/svg", R = 21;
+const BOX = { l: 43 + R, r: 277 - R, t: 45 + R, b: 249 - R };
+const COLORS = ["#e2452f", "#2f8f83", "#f7a81b", "#3c6fd1", "#e87ba4"];
+const calm = matchMedia("(prefers-reduced-motion:reduce)").matches;
+let balls = [], running = false, stopAt = 0;
+
+function capsule(color) {
+  const g = document.createElementNS(NS, "g");
+  g.innerHTML = `<circle r="${R - 1}" fill="#fff" stroke="#1f2a44" stroke-width="2.5"/>
+    <path d="M${1 - R} 0 a${R - 1} ${R - 1} 0 0 1 ${2 * R - 2} 0 Z" fill="${color}" stroke="#1f2a44" stroke-width="2.5"/>`;
+  return g;
+}
+function fillBalls() {
+  $("balls").replaceChildren();
+  balls = Array.from({ length: Math.min(left, 20) }, (_, i) => {
+    const color = COLORS[i % COLORS.length], el = capsule(color);
+    $("balls").append(el);
+    return { el, color, x: BOX.l + Math.random() * (BOX.r - BOX.l), y: BOX.t + Math.random() * (BOX.b - BOX.t),
+             vx: 0, vy: 0, a: Math.random() * 360 };
+  });
+  for (let i = 0; i < 400; i++) step();
+  paint();
+}
+function step() {
+  for (const b of balls) {
+    b.vy += .45; b.vx *= .985; b.vy *= .985;
+    b.x += b.vx; b.y += b.vy; b.a += b.vx * 2.5;
+  }
+  for (let k = 0; k < 5; k++) {
+    for (let i = 0; i < balls.length; i++) for (let j = i + 1; j < balls.length; j++) {
+      const p = balls[i], q = balls[j], dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || .01;
+      if (d >= 2 * R) continue;
+      const nx = dx / d, ny = dy / d, push = (2 * R - d) / 2;
+      p.x -= nx * push; p.y -= ny * push; q.x += nx * push; q.y += ny * push;
+      const rel = (q.vx - p.vx) * nx + (q.vy - p.vy) * ny;
+      if (rel < 0) { const f = rel * .6; p.vx += f * nx; p.vy += f * ny; q.vx -= f * nx; q.vy -= f * ny; }
+    }
+    for (const b of balls) {
+      if (b.x < BOX.l) { b.x = BOX.l; b.vx = Math.abs(b.vx) * .4; }
+      if (b.x > BOX.r) { b.x = BOX.r; b.vx = -Math.abs(b.vx) * .4; }
+      if (b.y < BOX.t) { b.y = BOX.t; b.vy = Math.abs(b.vy) * .4; }
+      if (b.y > BOX.b) { b.y = BOX.b; b.vy = -Math.abs(b.vy) * .3; b.vx *= .9; }
+    }
+  }
+}
+const paint = () => balls.forEach(b => b.el.setAttribute("transform", `translate(${b.x} ${b.y}) rotate(${b.a})`));
+function animate(ms) {
+  stopAt = performance.now() + ms;
+  if (running) return;
+  running = true;
+  let last = performance.now(), acc = 0;
+  requestAnimationFrame(function loop(now) {
+    acc += Math.min(now - last, 50); last = now;
+    while (acc >= 16) { step(); acc -= 16; }
+    paint();
+    if (now < stopAt) requestAnimationFrame(loop); else running = false;
+  });
+}
+function shake() {
+  if (calm) return;
+  for (const b of balls) { b.vx += (Math.random() - .5) * 16; b.vy -= 4 + Math.random() * 9; }
+  animate(2500);
+}
+
+/* ========== 5. 操作流程 ========== */
+let busy = false;
+
+function setBusy(on) {
+  busy = on;
+  $("drawBtn").disabled = $("name").disabled = on;
+  document.querySelectorAll("[data-machine]").forEach(b => { b.disabled = on; });
+}
+function showStatus() {
+  if (info) {
+    left = info.machines[machine].left;
+    $("prizes").textContent = "獎項：" + info.machines[machine].prizes.join("、");
+    $("remain").textContent = left ? `還剩 ${left} 顆扭蛋` : "扭蛋已全部抽完";
+  }
+  const m = mine[machine];
+  $("mine").textContent = m && m.key === norm($("name").value)
+    ? `扭蛋機 ${machine} 已抽 ${m.list.length}／${m.quota} 次` + (m.list.length ? `：${m.list.join("、")}` : "") : "";
+}
+function switchTo(m) {                  // 切換扭蛋機 A / B
+  machine = m;
+  document.body.className = m;
+  document.querySelectorAll("[data-machine]").forEach(b => b.setAttribute("aria-pressed", b.dataset.machine === m));
+  $("message").textContent = info && !info.open ? "目前沒有開放抽獎。" : "";
+  showStatus();
+  fillBalls();
+}
+function newId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function play() {
+  if (busy || !$("drawForm").reportValidity()) return;
+  const name = $("name").value.trim(), key = norm(name);
+  if (!key) return;
+  setBusy(true);
+  $("message").textContent = "";
+
+  // 上次沒收到回覆就沿用同一個編號，才不會多扣次數
+  const idKey = `id-${machine}-${key}`;
+  const id = pendingIds[idKey] = pendingIds[idKey] || store.get(idKey) || newId();
+  store.set(idKey, id);
+
+  let result;
+  request({ name, machine, id }).then(r => { result = r; });
+  $("knob").classList.add("turn");
+  for (let i = 0; i < 2 || !result; i++) { shake(); await sleep(650); }   // 一直轉到後端回覆
+  $("knob").classList.remove("turn");
+
+  if (result.mine) {
+    mine[machine] = { key, quota: result.quota, list: result.mine };
+    info.machines[machine].left = result.left;
+  }
+  if (!result.ok) {
+    $("message").textContent = result.message;
+    if (result.mine) showStatus();
+    setBusy(false);
+    return;
+  }
+  delete pendingIds[idKey];
+  store.set(idKey, "");
+  store.set("name", name);
+
+  const color = balls.length ? balls[balls.length - 1].color : COLORS[0];
+  while (balls.length > result.left) balls.pop().el.remove();
+  if (!calm) animate(1500);
+  const c = capsule(color);
+  c.setAttribute("transform", "translate(218 374) rotate(-18)");
+  $("drop").replaceChildren(c);
+  $("drop").classList.add("fall");
+  await sleep(calm ? 50 : 1000);
+
+  showStatus();
+  const more = result.quota - result.mine.length;
+  $("topHalf").setAttribute("fill", color);
+  $("prizeName").textContent = result.prize;
+  $("again").textContent = more > 0 ? `扭蛋機 ${machine} 還可以抽 ${more} 次` : `扭蛋機 ${machine} 的次數已用完`;
+  $("resultDialog").showModal();
+}
+$("resultDialog").addEventListener("close", () => { $("drop").classList.remove("fall"); setBusy(false); });
+$("closeResult").onclick = () => $("resultDialog").close();
+$("drawForm").onsubmit = e => { e.preventDefault(); play(); };
+$("knobHit").onclick = play;
+$("name").oninput = () => { $("message").textContent = ""; showStatus(); };
+document.querySelectorAll("[data-machine]").forEach(b => { b.onclick = () => { if (!busy) switchTo(b.dataset.machine); }; });
+
+async function init() {
+  $("demo").hidden = !!API_URL;
+  $("name").value = store.get("name");
+  setBusy(true);
+  switchTo("A");
+  $("remain").textContent = "載入中…";
+  const r = await request();
+  if (!r.ok) { $("remain").textContent = ""; $("message").textContent = r.message + "（請重新整理網頁）"; return; }
+  info = r;
+  $("title").textContent = document.title = r.title;
+  setBusy(false);
+  switchTo("A");
+}
+init();
+</script>
+</body>
+</html>
